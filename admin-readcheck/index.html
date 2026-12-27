@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; script-src 'sha256-QPTDu+45C4WNFRBEesTBewsRoLa20ssXYldv3LfaDzs='; style-src 'sha256-gNUOg0Dat87fryktoYTCox9YWoj1qgGHXmNcqzzAl+0='; img-src data:; connect-src https://dadlmrmzupmmzthlvrmo.supabase.co/functions/v1/leaves-identity-gateway https://dadlmrmzupmmzthlvrmo.supabase.co/functions/v1/leaves-website-publisher">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>發布服務檢查 · LEAVES DESIGN</title>
+<style>:root{color-scheme:dark;font-family:"Segoe UI","Microsoft JhengHei",system-ui,sans-serif;background:#0c0e0f;color:#f6f7f5}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;padding:clamp(16px,5vw,48px)}
+main{width:min(100%,480px);min-width:0}
+header,footer{display:flex;align-items:center;gap:8px}
+header{justify-content:space-between;padding:0 2px 20px;flex-wrap:wrap}
+.name{font-size:13px;letter-spacing:.24em;font-weight:650}
+.scope{border:1px solid #364842;border-radius:30px;color:#c8e8d7;padding:5px 12px;font-size:13px;white-space:nowrap}
+section{border:1px solid #33383b;background:#181a1b;border-radius:20px;padding:clamp(21px,6vw,36px);box-shadow:0 20px 60px #0003}
+h1{margin:0;font-size:clamp(23px,5vw,28px);font-weight:650;letter-spacing:.03em}
+p{margin:0;line-height:1.75;overflow-wrap:anywhere}
+.intro{font-size:15px;color:#c3c9c6;padding:10px 0 22px;border-bottom:1px solid #35393a}
+#panel{margin-top:22px}
+.note,.notice{font-size:14px;color:#c6ceca}
+.notice,.warn{color:#ffdda3}
+.inputs{display:grid;gap:10px}
+p+.inputs,.checks+.inputs{margin-top:16px}
+label{font-size:15px;font-weight:600}
+input,button{display:block;width:100%;min-height:48px;font:inherit;border-radius:10px;color:inherit;padding:11px 14px}
+input{background:#0d0f10;border:1px solid #474c4d;min-width:0}
+input:focus-visible,button:focus-visible{outline:3px solid #9acfb6;outline-offset:3px}
+button{font-weight:650;cursor:pointer;border:1px solid transparent}
+.primary{background:#eef2ef;color:#121815;margin-top:8px}
+p+.primary{margin-top:18px}
+.primary:disabled{background:#35393a;color:#b8bfbc;cursor:default}
+.primary:enabled:hover{background:#d8eae1}
+.ghost{border-color:#404546;background:transparent;margin-top:14px;font-size:14px}
+.ghost:hover{background:#212626}
+.checks{margin:0 0 18px;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:14px 12px;font-size:15px}
+dt{color:#c3c9c6}
+dd{margin:0;font-weight:600;text-align:right}
+.ok{color:#a7e5c5}
+.idle{color:#edf0ee}
+footer{justify-content:center;color:#aab1ae;font-size:13px;padding-top:19px;flex-wrap:wrap}
+@media(max-width:360px){.name{letter-spacing:.13em;font-size:12px}.scope{font-size:12px}.checks{font-size:14px}footer{font-size:12px;gap:4px}}
+</style>
+</head>
+<body>
+<main>
+<header><span class="name">LEAVES DESIGN</span><span class="scope">正式站 · 唯讀</span></header>
+<section aria-labelledby="heading">
+<h1 id="heading">發布服務檢查</h1>
+<p class="intro">只查一筆測試工單，不會送件、發布或切換版本。</p>
+<div id="panel"><p class="notice">尚未連線</p></div>
+</section>
+<footer>最高管理員專用<span aria-hidden="true"> · </span>不載入一般工作區</footer>
+</main>
+<script type="module">// Reconstructed from deployed r18 gateway contracts on 2026-10-31.
+// This is new candidate code, not a recovered copy of the missing frontend.
+const ENDPOINT='https://gjeenpvcvcmfnwlvmriv.supabase.co/functions/v1/leaves-identity-gateway';
+const error=(code,verificationRequired=false)=>Object.assign(new Error(code),{code,verificationRequired});
+const validToken=t=>typeof t==='string'&&/^lid1_[a-f0-9]{64}$/.test(t);
+function createIdentityClient({fetchImpl=globalThis.fetch,now=Date.now,elapsed=()=>performance.now(),timeoutMs=20000,config=globalThis.LEAVES_IDENTITY_CONFIG}={}){
+ const environment=config?.environment||'sandbox';
+ const expected=environment==='stable'?'https://dadlmrmzupmmzthlvrmo.supabase.co/functions/v1/leaves-identity-gateway':ENDPOINT;
+ if(!['sandbox','stable'].includes(environment)||(config?.endpoint&&config.endpoint!==expected))throw error('ENVIRONMENT_FORBIDDEN');
+ const endpointBase=expected,routerBase=environment==='stable'?expected.replace('leaves-identity-gateway','leaves-identity-site-router'):expected.replace('leaves-identity-gateway','leaves-site-router');
+ let epoch=0,session=null,preview=null,previewSequence=0,refreshSequence=0,appliedRefresh=0;
+ const inflight=new Set();
+ function clear(){epoch++;session=null;preview=null;previewSequence++;for(const c of inflight)c.abort();inflight.clear();}
+ function snapshot(){return session?structuredClone({person:session.person,expiresAt:session.expiresAt,maintenance:session.maintenance||{active:false,message:''}}):null;}
+ function active(){if(!session||session.expiresAt<=now()){clear();throw error('AUTH_REQUIRED');}return session;}
+ async function send(body,{authToken=null,mutation=false,capturedEpoch=epoch,service='identity',signal=null,requestTimeout=timeoutMs}={}){
+  const controller=new AbortController();inflight.add(controller);
+  const cancel=()=>controller.abort();if(signal?.aborted){inflight.delete(controller);throw error('AI_CANCELLED');}signal?.addEventListener('abort',cancel,{once:true});
+  const timer=setTimeout(cancel,service==='identity'?requestTimeout:Math.max(timeoutMs,180000));
+  try{
+   const endpoint=service==='progress'?endpointBase.replace('leaves-identity-gateway','leaves-release-progress'):service==='identity'?endpointBase:service==='release'?endpointBase+'/release':service==='publisher'?endpointBase.replace('leaves-identity-gateway','leaves-website-publisher'):routerBase;
+   const r=await fetchImpl(endpoint,{method:'POST',headers:{'Content-Type':'application/json',...(service==='release'?{'x-leaves-environment':environment}:{}),...(authToken?{Authorization:'Bearer '+authToken}:{})},body:JSON.stringify({...body,environment}),signal:controller.signal,redirect:'error',cache:'no-store'});
+   const data=await r.json();
+   if(capturedEpoch!==epoch)throw error('STALE_SESSION',mutation);
+   if(signal?.aborted)throw error('AI_CANCELLED');
+   if(!r.ok||data?.ok!==true){
+    const code=/^[A-Z][A-Z0-9_]{1,80}$/.test(data?.code||'')?data.code:'SERVICE_UNAVAILABLE';
+    if(['AUTH_REQUIRED','AUTH_REVOKED'].includes(code))clear();
+    throw Object.assign(error(code,!!data?.verificationRequired||(mutation&&r.status>=500)),{diagnostics:data?.diagnostics});
+   }
+   return data;
+  }catch(e){
+   if(capturedEpoch!==epoch&&e.code!=='AUTH_REQUIRED'&&e.code!=='AUTH_REVOKED')throw error('STALE_SESSION',mutation);
+   if(typeof e.code==='string')throw e;
+   if(signal?.aborted)throw error('AI_CANCELLED');
+   throw error('SERVICE_UNAVAILABLE',mutation);
+  }finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);inflight.delete(controller);}
+ }
+ function validPerson(p){return p&&typeof p.employeeId==='string'&&p.employeeId.length>0&&p.environment===environment&&p.state==='active'&&p.permissions&&typeof p.permissions==='object'&&!Array.isArray(p.permissions);}
+ async function login(code,device='裝置'){
+  clear();const capturedEpoch=epoch;
+  if(typeof code!=='string'||!code.trim()||code.length>160)throw error('AUTH_FAILED');
+  const data=await send({action:'login',code:code.trim(),device},{capturedEpoch});
+  if(capturedEpoch!==epoch)throw error('STALE_SESSION');
+  if(!validToken(data.token)||!validPerson(data.person)||!Number.isFinite(data.expiresAt)||data.expiresAt<=now())throw error('INVALID_SESSION');
+  session={token:data.token,person:structuredClone(data.person),expiresAt:data.expiresAt};return snapshot();
+ }
+ async function logout(){
+  const old=session;clear();if(!old)return {ok:true,serverRevoked:false};
+  // Capture the new epoch so a late logout response cannot invalidate another login.
+  await send({action:'logout',payload:{}},{authToken:old.token,mutation:true});
+  return {ok:true,serverRevoked:true};
+ }
+ return Object.freeze({login,logout,snapshot,forget:clear,
+  service:(service,body,{mutation=false}={})=>{if((service==='progress'&&environment!=='stable')||!['release','router','publisher','progress'].includes(service))throw error('BAD_SERVICE');return send(body,{authToken:active().token,mutation,service});},
+ });
+}
+const releaseAuthorizationMinutes = 20;
+function releaseAuthorizationDeadline() {
+ return Date.now() + releaseAuthorizationMinutes * 60_000;
+}
+function releaseAuthorizationExpired(deadline) {
+ return Date.now() >= deadline;
+}
+function releaseAuthorizationMessage(deadline) {
+ const time = new Date(deadline).toLocaleTimeString('zh-TW', {timeZone:'Asia/Taipei',hour12:false});
+ return '身分已驗證，有效 ' + releaseAuthorizationMinutes + ' 分鐘，到期時間（台灣）' + time;
+}
+
+// Client-side confirmation only; the release service still enforces every operation.
+async function reauthenticateOwner({client,epoch,createClient,code}){
+ const before=client.snapshot()?.person,at=epoch();
+ const owner=p=>p?.role==='owner'&&!!p.permissions?.['technical.release'];
+ if(!owner(before))throw Error('請使用目前登入的最高管理員通行碼');
+ const probe=createClient();let verified=false;
+ try{const result=await probe.login(code,'發布前身分驗證');const p=result.person;
+  if(!owner(p)||p.employeeId!==before.employeeId||p.environment!==before.environment||p.revision!==before.revision)throw Error('請使用目前登入的最高管理員通行碼；權限變更後請重新登入');
+  verified=true;
+ }finally{await probe.logout();}
+ const current=client.snapshot()?.person;
+ if(!verified||epoch()!==at||!owner(current)||current.employeeId!==before.employeeId||current.revision!==before.revision)throw Error('登入或發布權限已變更，請重新驗證');
+ return true;
+}
+
+// This module runs in the dedicated document only. No globals or session storage.
+const GATEWAY='https://dadlmrmzupmmzthlvrmo.supabase.co/functions/v1/leaves-identity-gateway';
+const PUBLISHER='https://dadlmrmzupmmzthlvrmo.supabase.co/functions/v1/leaves-website-publisher';
+const ROUTE='https://jason27252725-cpu.github.io/leaves-system/admin-readcheck/index.html';
+const SOURCE='e2ff56a8a1939a581c1d9b0acd9cfe6779d9efb158ae1e1e7c08eed5d87e2195', JOB='e677c240cdc285d68a2292593e00233fb0cf01d1f901c6e01f8ee9430f5bc257';
+const exact=(v,k)=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join(',')===k;
+const isOwner=p=>p?.environment==='stable'&&p.state==='active'&&p.role==='owner'&&!!p.permissions?.['technical.release'];
+const failLocal=()=>{throw Error('NOT_AVAILABLE')};
+function boundTransport(fetchImpl){
+ return async (url,o)=>{
+  if(o?.method!=='POST'||o.cache!=='no-store'||o.redirect!=='error'||o.headers['Content-Type']!=='application/json')failLocal();
+  const b=JSON.parse(o.body);
+  if(b.environment!=='stable')failLocal();
+  const login=b.action==='login';
+  if(login?o.headers.Authorization!==undefined:!o.headers.Authorization)failLocal();
+  if(url===GATEWAY){
+   if(!(login&&exact(b,'action,code,device,environment')||
+       b.action==='logout'&&exact(b,'action,environment,payload')&&exact(b.payload,'')))failLocal();
+  }else if(url===PUBLISHER){
+   if(!exact(b,'action,environment,payload')||
+     !(b.action==='promotion-connection'&&exact(b.payload,'')||
+       b.action==='promotion-status'&&exact(b.payload,'expiresAt,signature')))failLocal();
+  }else failLocal();
+  return fetchImpl(url,{...o,credentials:'omit',referrerPolicy:'no-referrer'});
+ };
+}
+function startReadcheck(href,topLevel,fetchImpl){
+ const card=document.getElementById('panel');
+ const node=(tag,text='',cls='')=>{const x=document.createElement(tag);x.textContent=text;x.className=cls;return x};
+ const note=(s,cls='note')=>node('p',s,cls);
+ const action=(name,handler,cls='primary')=>{const x=node('button',name,cls);x.type='button';x.onclick=handler;return x};
+ const status=(s,cls='note')=>{const n=note(s,cls);n.setAttribute('role','status');n.setAttribute('aria-live','polite');return n};
+ if(!topLevel||href!==ROUTE){card.replaceChildren(note('離線檢視 · 未連線','notice'),note('這份檔案只在指定的正式站路徑啟用。請勿在此輸入通行碼。'));return}
+ const createClient=()=>createIdentityClient({config:{environment:'stable',endpoint:GATEWAY},fetchImpl:boundTransport(fetchImpl)});
+ let epoch=0,client=null,timer,deadline=0,cutoff=0,proof=null,checked=false,working=false;
+ const expired=()=>!client||!proof||releaseAuthorizationExpired(deadline)||performance.now()>=cutoff;
+ const finish=(label,back=true)=>{
+  ++epoch;clearTimeout(timer);
+  const previous=client;
+  client=null;deadline=0;cutoff=0;proof=null;working=false;checked=false;
+  for(const x of card.querySelectorAll('input'))x.value='';
+  card.replaceChildren(status(label,'notice'));
+  if(previous)void previous.logout().catch(()=>previous.forget());
+  if(back)card.append(action('回到登入',()=>login(),'ghost'));
+ };
+ const expire=()=>finish('驗證已到期，請重新登入。');
+ const checkNow=()=>{if(proof&&expired())expire()};
+ window.addEventListener('pagehide',()=>finish('本次檢查已結束。'));
+ window.addEventListener('pageshow',checkNow);
+ window.addEventListener('focus',checkNow);
+ document.addEventListener('visibilitychange',checkNow);
+ const authenticate=(label,caption,fn)=>{
+  const wrap=node('div','','inputs');
+  const code=node('input');code.id='passcode';code.type='password';code.autocomplete='off';
+  code.maxLength=160;code.spellcheck=false;code.autocapitalize='none';
+  const title=node('label',label);title.htmlFor='passcode';
+  const go=action(caption,()=>{
+   if(working||go.disabled||!code.isConnected||!code.value.trim())return;
+   working=true;go.disabled=true;code.disabled=true;
+   const value=code.value;code.value='';go.textContent='驗證中…';
+   void fn(value).catch(()=>{if(go.isConnected)finish('未能完成驗證，已停止檢查。')});
+  });
+  go.disabled=true;
+  code.oninput=()=>{go.disabled=working||!code.value.trim()};
+  code.onkeydown=e=>{if(e.key==='Enter'&&!e.repeat&&!e.isComposing){e.preventDefault();go.click()}};
+  wrap.append(title,code,go);
+  return wrap;
+ };
+ function login(){
+  if(client||working)return;
+  const id=++epoch;
+  card.replaceChildren(note('登入後先檢查連線，查單前需再次驗證本人。'),authenticate('最高管理員通行碼','登入並檢查連線',async value=>{
+   const current=createClient();client=current;
+   try{
+    const s=await current.login(value,'發布服務唯讀檢查');
+    if(epoch!==id)return;
+    if(!isOwner(s.person))return finish('僅限具發布權限的最高管理員。');
+    const start=performance.now();
+    const res=await current.service('publisher',{action:'promotion-connection',payload:{}},{mutation:false});
+    if(epoch!==id)return;
+    if(!exact(res,'environment,expiresAt,ok,signature,state')||res.ok!==true||res.environment!=='stable'||
+       res.state!=='CONNECTED'||!Number.isSafeInteger(res.expiresAt)||typeof res.signature!=='string'||!/^[0-9a-f]{64}$/.test(res.signature))failLocal();
+    proof={expiresAt:res.expiresAt,signature:res.signature};
+    deadline=Math.min(releaseAuthorizationDeadline(),s.expiresAt,res.expiresAt);
+    cutoff=start+Math.min(deadline-Date.now(),1200000);
+    if(expired())return expire();
+    timer=setTimeout(expire,Math.max(0,Math.min(deadline-Date.now(),cutoff-performance.now())));
+    working=false;
+    render(id,current);
+   }catch{if(epoch===id)finish('登入或連線未通過，未查詢工單。')}
+  }));
+ }
+ function render(id,current){
+  const rows=node('dl','','checks');
+  const connection=node('dd','已連線','ok'),result=node('dd','尚未查詢','idle');
+  rows.append(node('dt','發布服務'),connection,node('dt','測試工單'),result);
+  rows.setAttribute('aria-live','polite');
+  const exit=action('登出並清除畫面',()=>finish('已清除本頁的登入狀態。'),'ghost');
+  const verify=authenticate('再次輸入同一位管理員的通行碼','驗證身分',async value=>{
+   if(expired())return expire();
+   try{
+    await reauthenticateOwner({client:current,epoch:()=>epoch,createClient,code:value});
+    if(epoch!==id)return;
+    if(expired())return expire();
+    if(!isOwner(current.snapshot()?.person))return finish('登入已失效，未查詢工單。');
+    working=false;
+    const until=new Date(deadline).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false});
+    const info=status('已驗證本人，有效至台灣時間 '+until+'。');
+    const read=action('測試發布服務',async()=>{
+     if(checked||working||epoch!==id)return;
+     if(expired())return expire();
+     checked=true;working=true;read.disabled=true;read.textContent='查詢中…';result.textContent='確認中';
+     let ok=false;
+     try{
+      const r=await current.service('publisher',{action:'promotion-status',payload:proof},{mutation:false});
+      if(epoch!==id)return;
+      if(expired())return expire();
+      ok=exact(r,'environment,job,ok,source,state')&&r.ok===true&&r.environment==='stable'&&
+          r.source===SOURCE&&r.job===JOB&&r.state==='NO_RECEIPT';
+     }catch(e){
+      if(epoch!==id)return;
+      if(expired()||['AUTH_REQUIRED','AUTH_REVOKED','FORBIDDEN','PROMOTION_CHECK_EXPIRED','PUBLISH_PLAN_STALE'].includes(e?.code))
+       return finish('身分或權限已失效，未確認查詢結果。');
+     }
+     if(epoch!==id)return;
+     if(expired())return expire();
+     working=false;read.remove();result.textContent=ok?'查詢完成，無此工單':'查單未確認';
+     result.className=ok?'ok':'warn';
+     info.textContent=ok?'只讀取了指定的測試工單，沒有送出發布。':'請保留現況，勿重送。連線成功無法證明查單完成。';
+    });
+    verify.replaceWith(info,read);
+   }catch{if(epoch===id)finish('本人驗證未通過，未查詢工單。')}
+  });
+  card.replaceChildren(rows,verify,exit);
+ }
+ login();
+}
+
+startReadcheck(location.href,window.top===window.self,globalThis.fetch.bind(globalThis));
+</script>
+</body>
+</html>
