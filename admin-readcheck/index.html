@@ -2,7 +2,7 @@
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; script-src 'sha256-/PFf5pzdoCS3Pa9uxBk2hatjdeyY+JydTBMBZcAk890='; style-src 'sha256-gNUOg0Dat87fryktoYTCox9YWoj1qgGHXmNcqzzAl+0='; img-src data:; connect-src https://dadlmrmzupmmzthlvrmo.supabase.co/functions/v1/leaves-identity-gateway https://dadlmrmzupmmzthlvrmo.supabase.co/functions/v1/leaves-website-publisher">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; script-src 'sha256-XAFQ1mzGzIfDadWZAnGXM3sjM5slgdq5Hk/dlomEbFE='; style-src 'sha256-gNUOg0Dat87fryktoYTCox9YWoj1qgGHXmNcqzzAl+0='; img-src data:; connect-src https://dadlmrmzupmmzthlvrmo.supabase.co/functions/v1/leaves-identity-gateway https://dadlmrmzupmmzthlvrmo.supabase.co/functions/v1/leaves-website-publisher">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -50,7 +50,7 @@ footer{justify-content:center;color:#aab1ae;font-size:13px;padding-top:19px;flex
 <header><span class="name">LEAVES DESIGN</span><span class="scope">正式站 · 唯讀</span></header>
 <section aria-labelledby="heading">
 <h1 id="heading">發布服務檢查</h1>
-<p class="intro">只查一筆測試工單，不會送件、發布或切換版本。</p>
+<p class="intro">核對測試工單、GitHub App 與目前沙盒版本的驗收紀錄。正式發布尚未開放。</p>
 <div id="panel"><p class="notice">尚未連線</p></div>
 </section>
 <footer>最高管理員專用<span aria-hidden="true"> · </span>不載入一般工作區</footer>
@@ -166,7 +166,7 @@ function boundTransport(fetchImpl){
   }else if(url===PUBLISHER){
    if(!exact(b,'action,environment,payload')||
      !(b.action==='promotion-connection'&&exact(b.payload,'')||
-       b.action==='promotion-status'&&exact(b.payload,'expiresAt,signature')))failLocal();
+       (b.action==='promotion-status'||b.action==='promotion-accepted-preview')&&exact(b.payload,'expiresAt,signature')))failLocal();
   }else failLocal();
   return fetchImpl(url,{...o,credentials:'omit',referrerPolicy:'no-referrer'});
  };
@@ -243,6 +243,8 @@ function startReadcheck(href,topLevel,fetchImpl){
   rows.append(node('dt','發布服務'),connection,node('dt','測試工單'),result);
   const appStatus=node('dd','尚未核對','idle');
   rows.append(node('dt','GitHub App 授權'),appStatus);
+  const preview=node('dd','尚未查詢','idle');
+  rows.append(node('dt','沙盒驗收紀錄'),preview);
   rows.setAttribute('aria-live','polite');
   const exit=action('登出並清除畫面',()=>finish('已清除本頁的登入狀態。'),'ghost');
   const verify=authenticate('再次輸入同一位管理員的通行碼','驗證身分',async value=>{
@@ -259,7 +261,7 @@ function startReadcheck(href,topLevel,fetchImpl){
      if(checked||working||epoch!==id)return;
      if(expired())return expire();
      checked=true;working=true;read.disabled=true;read.textContent='查詢中…';result.textContent='確認中';
-     let ok=false,check='missing';
+     let ok=false,check='missing',confirmed=false;
      appStatus.textContent='核對中';
      try{
       const r=await current.service('publisher',{action:'promotion-status',payload:proof},{mutation:false});
@@ -268,6 +270,23 @@ function startReadcheck(href,topLevel,fetchImpl){
       ok=exact(r,'environment,job,ok,source,state')&&r.ok===true&&r.environment==='stable'&&
           r.source===SOURCE&&r.job===JOB&&r.state==='NO_RECEIPT';
       if(ok)check=appChecks.get(r);
+      if(ok&&check==='verified'){
+       preview.textContent='查詢中…';
+       const v=await current.service('publisher',{action:'promotion-accepted-preview',payload:proof},{mutation:false});
+       if(epoch!==id)return;
+       if(expired())return expire();
+       const version=x=>typeof x==='string'&&/^[a-z0-9][a-z0-9.-]{0,63}$/.test(x);
+       if(!isOwner(current.snapshot()?.person))return finish('登入已失效，未確認查詢結果。');
+       if(v?.ok===true&&v.environment==='stable'&&version(v.releaseId)&&version(v.base)){
+        if(v.state==='NO_ACCEPTANCE'&&exact(v,'base,environment,ok,releaseId,state')){
+         preview.textContent='查詢完成，沙盒 '+v.releaseId+' 尚無相符的驗收登記。';
+         confirmed=true;preview.className='idle';
+        }else if(v.state==='ACCEPTED_PREVIEW'&&exact(v,'base,environment,ok,releaseId,run,state')&&Number.isSafeInteger(v.run)&&v.run>0){
+         preview.textContent='沙盒 '+v.releaseId+' 第 '+v.run+' 筆已驗收，正式底稿 '+v.base+'。僅供查閱。';
+         confirmed=true;preview.className='ok';
+        }
+       }
+      }
      }catch(e){
       if(epoch!==id)return;
       if(expired()||['AUTH_REQUIRED','AUTH_REVOKED','FORBIDDEN','PROMOTION_CHECK_EXPIRED','PUBLISH_PLAN_STALE'].includes(e?.code))
@@ -282,7 +301,11 @@ function startReadcheck(href,topLevel,fetchImpl){
      appStatus.textContent=passed?'通過':!ok?'未確認（查單未完成）':
       check==='disabled'?'未確認（尚未啟用核對）':
       check==='unconfirmed'?'未確認（授權核對未通過）':'未確認（未取得核對結果）';
-     info.textContent=ok?'只讀取了指定的測試工單，沒有送出發布。':'請保留現況，勿重送。連線成功無法證明查單完成。';
+     if(!confirmed){
+      preview.className='warn';
+      preview.textContent=passed?'未確認，請保留現況。':'未查詢，請先確認查單與 App 授權。';
+     }
+     info.textContent=ok?'本頁僅供查閱，未送件或發布。':'請保留現況，勿重送。連線成功無法證明查單完成。';
     });
     verify.replaceWith(info,read);
    }catch{if(epoch===id)finish('本人驗證未通過，未查詢工單。')}
