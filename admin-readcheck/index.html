@@ -2,7 +2,7 @@
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; script-src 'sha256-QPTDu+45C4WNFRBEesTBewsRoLa20ssXYldv3LfaDzs='; style-src 'sha256-gNUOg0Dat87fryktoYTCox9YWoj1qgGHXmNcqzzAl+0='; img-src data:; connect-src https://dadlmrmzupmmzthlvrmo.supabase.co/functions/v1/leaves-identity-gateway https://dadlmrmzupmmzthlvrmo.supabase.co/functions/v1/leaves-website-publisher">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; script-src 'sha256-/PFf5pzdoCS3Pa9uxBk2hatjdeyY+JydTBMBZcAk890='; style-src 'sha256-gNUOg0Dat87fryktoYTCox9YWoj1qgGHXmNcqzzAl+0='; img-src data:; connect-src https://dadlmrmzupmmzthlvrmo.supabase.co/functions/v1/leaves-identity-gateway https://dadlmrmzupmmzthlvrmo.supabase.co/functions/v1/leaves-website-publisher">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -60,6 +60,7 @@ footer{justify-content:center;color:#aab1ae;font-size:13px;padding-top:19px;flex
 const ENDPOINT='https://gjeenpvcvcmfnwlvmriv.supabase.co/functions/v1/leaves-identity-gateway';
 const error=(code,verificationRequired=false)=>Object.assign(new Error(code),{code,verificationRequired});
 const validToken=t=>typeof t==='string'&&/^lid1_[a-f0-9]{64}$/.test(t);
+const appChecks=new WeakMap();
 function createIdentityClient({fetchImpl=globalThis.fetch,now=Date.now,elapsed=()=>performance.now(),timeoutMs=20000,config=globalThis.LEAVES_IDENTITY_CONFIG}={}){
  const environment=config?.environment||'sandbox';
  const expected=environment==='stable'?'https://dadlmrmzupmmzthlvrmo.supabase.co/functions/v1/leaves-identity-gateway':ENDPOINT;
@@ -84,6 +85,11 @@ function createIdentityClient({fetchImpl=globalThis.fetch,now=Date.now,elapsed=(
     const code=/^[A-Z][A-Z0-9_]{1,80}$/.test(data?.code||'')?data.code:'SERVICE_UNAVAILABLE';
     if(['AUTH_REQUIRED','AUTH_REVOKED'].includes(code))clear();
     throw Object.assign(error(code,!!data?.verificationRequired||(mutation&&r.status>=500)),{diagnostics:data?.diagnostics});
+   }
+   if(service==='publisher'&&body.action==='promotion-status'){
+    const check=r.headers.get('X-Leaves-App-Check');
+    appChecks.set(data,check==='verified'?'verified':check==='disabled'?'disabled':
+      check==='unconfirmed'?'unconfirmed':'missing');
    }
    return data;
   }catch(e){
@@ -235,6 +241,8 @@ function startReadcheck(href,topLevel,fetchImpl){
   const rows=node('dl','','checks');
   const connection=node('dd','已連線','ok'),result=node('dd','尚未查詢','idle');
   rows.append(node('dt','發布服務'),connection,node('dt','測試工單'),result);
+  const appStatus=node('dd','尚未核對','idle');
+  rows.append(node('dt','GitHub App 授權'),appStatus);
   rows.setAttribute('aria-live','polite');
   const exit=action('登出並清除畫面',()=>finish('已清除本頁的登入狀態。'),'ghost');
   const verify=authenticate('再次輸入同一位管理員的通行碼','驗證身分',async value=>{
@@ -251,13 +259,15 @@ function startReadcheck(href,topLevel,fetchImpl){
      if(checked||working||epoch!==id)return;
      if(expired())return expire();
      checked=true;working=true;read.disabled=true;read.textContent='查詢中…';result.textContent='確認中';
-     let ok=false;
+     let ok=false,check='missing';
+     appStatus.textContent='核對中';
      try{
       const r=await current.service('publisher',{action:'promotion-status',payload:proof},{mutation:false});
       if(epoch!==id)return;
       if(expired())return expire();
       ok=exact(r,'environment,job,ok,source,state')&&r.ok===true&&r.environment==='stable'&&
           r.source===SOURCE&&r.job===JOB&&r.state==='NO_RECEIPT';
+      if(ok)check=appChecks.get(r);
      }catch(e){
       if(epoch!==id)return;
       if(expired()||['AUTH_REQUIRED','AUTH_REVOKED','FORBIDDEN','PROMOTION_CHECK_EXPIRED','PUBLISH_PLAN_STALE'].includes(e?.code))
@@ -267,6 +277,11 @@ function startReadcheck(href,topLevel,fetchImpl){
      if(expired())return expire();
      working=false;read.remove();result.textContent=ok?'查詢完成，無此工單':'查單未確認';
      result.className=ok?'ok':'warn';
+     const passed=ok&&check==='verified';
+     appStatus.className=passed?'ok':'warn';
+     appStatus.textContent=passed?'通過':!ok?'未確認（查單未完成）':
+      check==='disabled'?'未確認（尚未啟用核對）':
+      check==='unconfirmed'?'未確認（授權核對未通過）':'未確認（未取得核對結果）';
      info.textContent=ok?'只讀取了指定的測試工單，沒有送出發布。':'請保留現況，勿重送。連線成功無法證明查單完成。';
     });
     verify.replaceWith(info,read);
